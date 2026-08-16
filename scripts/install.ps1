@@ -1,40 +1,57 @@
-﻿# =============================================================================
-# dsh-better-sidebar 一键安装脚本（官方 CLI 方式，Windows PowerShell 5.1+ / pwsh）
+# =============================================================================
+# dsh-better-sidebar one-click installer (official CLI path, Windows PowerShell 5.1+ / pwsh)
 #
-# 通过 DSH 官方插件命令安装 npm 包并自动挂载：
+# Installs the npm package and mounts it via the official DSH plugin command:
 #   dsh plugin --profile web add dsh-better-sidebar@<version>
 #
-# 包内声明了 dsh.bundle.patch（cordis.patch.yml）：CLI 的 bundle 协调会把它
-# 自动加进 profile 的 dsh.profile.bundles，下次启动即挂载——无需手动写
-# cordis.patch.yml 挂载行。符合仓库硬约束：不修改 DSH 源码，插件永远作为
-# 独立包被 profile 引用。
+# The package ships dsh.bundle.patch (cordis.patch.yml): the CLI's bundle
+# coordination adds it to the profile's dsh.profile.bundles automatically, so
+# it mounts on next start -- no manual cordis.patch.yml mount line needed.
+# Repo hard constraint honored: never patch DSH source; the plugin is always
+# an independent package referenced by the profile.
 #
-# 用法（任选其一）：
-#   # 默认最新版
+# NOTE: keep this file ASCII-only (UTF-8 without BOM):
+#   - `irm | iex` breaks on a UTF-8 BOM (the BOM becomes a bogus first token
+#     and the param() block stops being the first statement).
+#   - Windows PowerShell 5.1 reads BOM-less files as the system ANSI codepage,
+#     so any non-ASCII content would be mojibake'd and fail to parse.
+#
+# Usage (pick one):
+#   # latest (default)
 #   irm https://raw.githubusercontent.com/omdsh-dev/DSH-better-sidebar/main/scripts/install.ps1 | iex
-#   # 指定版本 / 装完重启
+#   # pinned version / restart afterwards
 #   & ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/omdsh-dev/DSH-better-sidebar/main/scripts/install.ps1'))) -Version 0.10.2 -Restart
-#   # 本地保存后运行
+#   # save locally then run
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.10.2 -DryRun
 #
-# 参数：
-#   -Version    npm 版本号/范围，缺省 latest（自动解析为最新）。
-#   -Restart    装完后尝试 `pm2 restart dsh-web`（无 pm2 时仅提示）。会断开当前页面会话。
-#   -DryRun     只打印将要执行的操作，不写任何文件。
+# Parameters:
+#   -Version    npm version/range; defaults to latest (resolved to the newest).
+#   -Restart    try `pm2 restart dsh-web` afterwards (hint only without pm2).
+#               Note: restarting drops current DSH page sessions.
+#   -DryRun     print planned actions only; write nothing.
 #
-# 环境变量（均可省略）：
-#   DSH_HOME    默认 %USERPROFILE%\.dsh
-#   REGISTRY    默认 https://registry.npmjs.org
-#   DSH_CMD     默认优先 PATH 上的 dsh，缺省回退 npx -y --package @deepseek-ai/dsh
+# Environment variables (all optional):
+#   DSH_HOME    defaults to %USERPROFILE%\.dsh
+#   REGISTRY    defaults to the registry configured for npm
+#               (npm config get registry), falling back to
+#               https://registry.npmjs.org
+#   DSH_CMD     defaults to `dsh` on PATH, falling back to
+#               npx -y --package @deepseek-ai/dsh
 #
-# 说明：
-# - pnpm 11 的 strict-dep-builds 会拦截 node-pty/protobufjs 的构建脚本并使
-#   `dsh plugin add` 非零退出。脚本会先把这两个构建许可写进 profile 的
-#   pnpm-workspace.yaml（幂等），保证 CLI 一步成功。
-# - pnpm 11 的 minimumReleaseAge 会拒绝发布 <24h 的新版本。脚本会预写
-#   minimumReleaseAgeExclude（幂等），放行本插件，避免"重跑一次才成功"。
-# - 老版本（<0.10.2）用手动挂载行，bundle 通道激活后需移除，否则双挂载。
-#   脚本会幂等移除 better-sidebar 挂载行。
+# Notes:
+# - The dsh CLI installs plugin dependencies with pnpm inside the profile
+#   directory, so pnpm must be on PATH (checked upfront).
+# - pnpm 11 strict-dep-builds blocks node-pty/protobufjs build scripts and
+#   makes `dsh plugin add` exit non-zero. The script pre-writes both build
+#   allowances into the profile's pnpm-workspace.yaml (idempotent).
+# - pnpm 11 minimumReleaseAge rejects versions published <24h ago. The script
+#   pre-writes minimumReleaseAgeExclude (idempotent) to exempt this plugin.
+# - Windows Notepad etc. save the profile's package.json with a UTF-8 BOM;
+#   the CLI's readProfileManifest calls JSON.parse directly and crashes on a
+#   BOM (SyntaxError: Unexpected token). The script strips it (idempotent).
+# - Old releases (<0.10.2) used a manual mount line; once the bundle channel
+#   is active it must be removed or the plugin mounts twice. The script
+#   removes the better-sidebar mount line idempotently.
 # =============================================================================
 param(
   [string]$Version = '',
@@ -43,9 +60,21 @@ param(
 )
 
 $PKG = 'dsh-better-sidebar'
-$REGISTRY = if ($env:REGISTRY) { $env:REGISTRY } else { 'https://registry.npmjs.org' }
+# registry: REGISTRY env var > npm's configured registry > npmjs.org
+# (used only to resolve the latest version; dependency install follows pnpm's
+# own configuration)
+if ($env:REGISTRY) {
+  $REGISTRY = $env:REGISTRY
+} else {
+  $REGISTRY = $null
+  if (Get-Command npm -ErrorAction SilentlyContinue) {
+    $REGISTRY = (npm config get registry 2>$null | Select-Object -Last 1)
+    if ($REGISTRY) { $REGISTRY = ([string]$REGISTRY).Trim() }
+  }
+  if (-not $REGISTRY) { $REGISTRY = 'https://registry.npmjs.org' }
+}
 
-# DSH_HOME：DSH_HOME 环境变量 > %USERPROFILE% > $HOME
+# DSH_HOME: DSH_HOME env var > %USERPROFILE% > $HOME
 if ($env:DSH_HOME) {
   $DSH_HOME = $env:DSH_HOME
 } elseif ($env:USERPROFILE) {
@@ -61,26 +90,30 @@ function Say([string]$m)  { Write-Host "[install] $m" -ForegroundColor Green }
 function Warn([string]$m) { Write-Host "[warn] $m" -ForegroundColor Yellow }
 function Die([string]$m)  { Write-Host "[error] $m" -ForegroundColor Red; exit 1 }
 
-# 解析版本 -> npm spec（"x.y.z" / "^x.y.z" / latest）
+# Resolve version -> npm spec ("x.y.z" / "^x.y.z" / latest)
 function Resolve-Spec {
   param([string]$Given)
   if ([string]::IsNullOrWhiteSpace($Given) -or $Given -eq 'latest') {
     $v = $null
     foreach ($tool in @('npm', 'pnpm')) {
       if (Get-Command $tool -ErrorAction SilentlyContinue) {
-        $v = (& $tool view $PKG version "--registry=$REGISTRY" 2>$null | Select-Object -Last 1)
-        if ($v) { break }
+        $out = (& $tool view $PKG version "--registry=$REGISTRY" 2>$null | Select-Object -Last 1)
+        # Only accept semver-shaped output. When `npm view` fails, garbage may
+        # leak into stdout (e.g. "npm help ..."); without this check it would
+        # be spliced into the add command and the latest-fallback below would
+        # never run.
+        if ($out -and ("$out".Trim() -match '^\d+\.\d+\.\d+')) { $v = "$out".Trim(); break }
       }
     }
-    if ($v) { return ([string]$v).Trim() }
-    Warn '无法联网解析最新版本（npm/pnpm 查询失败），回退为 latest，由 pnpm 直接解析。'
-    Warn '若已知版本号，可显式传入：-Version 0.10.2'
+    if ($v) { return $v }
+    Warn 'Could not resolve the latest version online (npm/pnpm query failed); falling back to latest (pnpm will resolve it).'
+    Warn 'If you know the version, pass it explicitly: -Version 0.10.2'
     return 'latest'
   }
   return $Given
 }
 
-# 组装 dsh CLI：优先 PATH 上的 dsh，缺省 npx 拉官方包
+# Assemble dsh CLI: prefer `dsh` on PATH, else npx with the official package
 function Get-DshCli {
   if ($env:DSH_CMD) { return $env:DSH_CMD }
   if (Get-Command dsh -ErrorAction SilentlyContinue) { return 'dsh' }
@@ -88,34 +121,39 @@ function Get-DshCli {
   return $null
 }
 
-# 前置校验
+# Upfront checks
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  Die '未找到 node（DSH 运行需要 Node.js >= 20），请先安装 Node.js 并加入 PATH。'
+  Die 'node not found (DSH requires Node.js >= 20). Install Node.js and add it to PATH.'
+}
+if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+  Die 'pnpm not found (the dsh CLI installs plugin deps with pnpm). Install it first: npm install -g pnpm'
 }
 if (-not (Test-Path $PROFILE_DIR)) {
-  Die "找不到 profile 目录：$PROFILE_DIR（请先安装并运行过一次 dsh web）"
+  Die "Profile directory not found: $PROFILE_DIR (run 'dsh web' once first)"
 }
 if (-not (Test-Path $WS_YML)) {
-  Die "找不到 $WS_YML（请先初始化 web profile）"
+  Die "Missing $WS_YML (initialize the web profile first)"
 }
 
 $SPEC = Resolve-Spec $Version
 $CLI = Get-DshCli
 if (-not $CLI) {
-  Die '未找到 dsh 或 npx。请先安装 DSH（并确保 Node/npm 可用），或用 DSH_CMD 指定。'
+  Die 'Neither dsh nor npx found. Install DSH first (Node/npm required), or set DSH_CMD.'
 }
-Say "目标：$CLI plugin --profile web add $PKG@$SPEC（profile: $PROFILE_DIR）"
+Say "Target: $CLI plugin --profile web add $PKG@$SPEC (profile: $PROFILE_DIR)"
 
 if ($DryRun) {
-  Say "[dry-run] 步骤 1：确保 $WS_YML 含 allowBuilds（node-pty/protobufjs: true）与 minimumReleaseAgeExclude（$PKG）"
-  Say "[dry-run] 步骤 2：执行 $CLI plugin --profile web add $PKG@$SPEC（安装 + bundle 自动注册）"
-  Say "[dry-run] 步骤 3：校验 dsh.profile.bundles 含 $PKG"
-  Say "[dry-run] 步骤 4：幂等移除 $PATCH_YML 里旧的 better-sidebar 手动挂载行（避免双挂载）"
-  if ($Restart) { Say '[dry-run] 步骤 5：pm2 restart dsh-web' } else { Say '[dry-run] 步骤 5：提示用户手动重启 DSH' }
+  Say "[dry-run] Step 1: ensure $WS_YML has allowBuilds (node-pty/protobufjs: true) and minimumReleaseAgeExclude ($PKG)"
+  Say "[dry-run] Step 1.5: strip the UTF-8 BOM from the profile's package.json if present (the CLI's JSON.parse crashes on it)"
+  Say "[dry-run] Step 2: run $CLI plugin --profile web add $PKG@$SPEC (install + bundle auto-registration)"
+  Say "[dry-run] Step 3: verify dsh.profile.bundles contains $PKG"
+  Say "[dry-run] Step 4: idempotently remove the old better-sidebar manual mount line from $PATCH_YML (avoid double mount)"
+  if ($Restart) { Say '[dry-run] Step 5: pm2 restart dsh-web' } else { Say '[dry-run] Step 5: prompt the user to restart DSH manually' }
   exit 0
 }
 
-# 步骤 1：预写 workspace 设置（幂等），保证 pnpm 不拦截构建、放行本插件新版本
+# Step 1: pre-write workspace settings (idempotent) so pnpm does not block
+# builds or reject this plugin's freshly published versions
 $wsScript = @'
 const fs = require("fs");
 const p = process.argv[2];
@@ -141,50 +179,73 @@ if (!/^\s*-\s+dsh-better-sidebar\s*$/m.test(t)) {
 if (t !== before) fs.writeFileSync(p, t);
 console.log(t === before ? "unchanged" : "updated");
 '@
-# PowerShell 5.1 把含内嵌双引号的多行 JS 作为参数传给 `node -e` 时，引号会被
-# Windows 命令行解析吞掉，导致 JS 语法错误（Expected ',', got ':'）。
-# 改用临时文件方式，兼容 PS 5.1 与 pwsh 7。
+# PowerShell 5.1 mangles multi-line JS with embedded double quotes when passed
+# as arguments to `node -e` (the Windows command-line parser eats the quotes,
+# causing JS syntax errors). Use a temp file instead -- works on PS 5.1 and pwsh 7.
 $wsJs = Join-Path $env:TEMP ("dshbs-ws-" + [guid]::NewGuid().ToString("N") + ".js")
 Set-Content -LiteralPath $wsJs -Value $wsScript -Encoding UTF8
 $wsOut = node $wsJs "$WS_YML" 2>&1
 $wsCode = $LASTEXITCODE
 Remove-Item -LiteralPath $wsJs -Force -ErrorAction SilentlyContinue
 $wsResult = (($wsOut | Out-String)).Trim()
-if ($wsCode -ne 0) { Die "处理 $WS_YML 失败（node 退出码 $wsCode）：$wsResult" }
+if ($wsCode -ne 0) { Die "Failed to process $WS_YML (node exit code $wsCode): $wsResult" }
 if ($wsResult -eq 'updated') {
-  Say "已确保 $WS_YML：allowBuilds（node-pty/protobufjs: true）+ minimumReleaseAgeExclude（$PKG）"
+  Say "Ensured ${WS_YML}: allowBuilds (node-pty/protobufjs: true) + minimumReleaseAgeExclude ($PKG)"
 } else {
-  Say 'workspace 设置已就绪，跳过'
+  Say 'Workspace settings already in place, skipping'
 }
 
-# 步骤 2：官方 CLI 安装 + bundle 自动注册（含挂载）
+# Step 1.5: strip the UTF-8 BOM from the profile's package.json (idempotent).
+# Windows Notepad etc. save files with a BOM; the CLI's readProfileManifest
+# calls JSON.parse directly and throws SyntaxError on a BOM.
+$bomScript = @'
+const fs = require("fs");
+const p = process.argv[2];
+if (!fs.existsSync(p)) { console.log("none"); process.exit(0); }
+const t = fs.readFileSync(p, "utf8");
+if (t.charCodeAt(0) === 0xFEFF) { fs.writeFileSync(p, t.slice(1)); console.log("removed"); }
+else console.log("none");
+'@
+$bomJs = Join-Path $env:TEMP ("dshbs-bom-" + [guid]::NewGuid().ToString("N") + ".js")
+Set-Content -LiteralPath $bomJs -Value $bomScript -Encoding UTF8
+$bomOut = node $bomJs (Join-Path $PROFILE_DIR 'package.json') 2>&1
+$bomCode = $LASTEXITCODE
+Remove-Item -LiteralPath $bomJs -Force -ErrorAction SilentlyContinue
+$bomResult = (($bomOut | Out-String)).Trim()
+if ($bomCode -ne 0) {
+  Warn "Failed to process the package.json BOM (node exit code $bomCode): $bomResult"
+} elseif ($bomResult -eq 'removed') {
+  Say "Stripped the UTF-8 BOM from the profile's package.json (avoids CLI JSON.parse crash)"
+}
+
+# Step 2: official CLI install + bundle auto-registration (mounting)
 if ($CLI -eq 'dsh') {
   $cliArgs = @('plugin', '--profile', 'web', 'add', "$PKG@$SPEC")
 } else {
   $cliArgs = @('-y', '--package', '@deepseek-ai/dsh', 'dsh', 'plugin', '--profile', 'web', 'add', "$PKG@$SPEC")
 }
-Say "执行 $CLI plugin --profile web add $PKG@$SPEC ..."
+Say "Running $CLI plugin --profile web add $PKG@$SPEC ..."
 $addOut = & $CLI @cliArgs 2>&1
 $addCode = $LASTEXITCODE
 $addOut | ForEach-Object { $_ }
 if ($addCode -ne 0) {
-  Warn 'dsh plugin add 失败。已预写 allowBuilds 与 minimumReleaseAgeExclude，仍失败的可能原因：'
-  Warn '  - 网络/登录问题：npm registry 不可达或需要登录。'
-  Warn "  - 依赖安装冲突：可手动重试 cd $PROFILE_DIR; pnpm install。"
+  Warn 'dsh plugin add failed. allowBuilds and minimumReleaseAgeExclude were pre-written; remaining causes:'
+  Warn '  - Network/login: npm registry unreachable or auth required.'
+  Warn "  - Dependency conflicts: retry manually with cd $PROFILE_DIR; pnpm install."
   exit 1
 }
 
-# 步骤 3：校验 bundle 已注册（挂载生效的判据）
+# Step 3: verify the bundle is registered (the mount-taking-effect criterion)
 $pkgJson = Get-Content -Raw (Join-Path $PROFILE_DIR 'package.json') | ConvertFrom-Json
 $bundles = $pkgJson.dsh.profile.bundles
 if ($bundles -notcontains $PKG) {
-  Warn 'dsh-better-sidebar 未出现在 dsh.profile.bundles 中——挂载未注册。'
-  Warn "若上面的 pnpm 输出提示 ignored build scripts，请确认 $WS_YML 的 allowBuilds 后重跑本脚本。"
+  Warn "dsh-better-sidebar is missing from dsh.profile.bundles -- mount not registered."
+  Warn "If pnpm above printed 'ignored build scripts', check allowBuilds in $WS_YML and re-run this script."
   exit 1
 }
-Say "bundle 已注册：dsh.profile.bundles 包含 $PKG（下次启动自动挂载）"
+Say "Bundle registered: dsh.profile.bundles contains $PKG (auto-mounts on next start)"
 
-# 步骤 4：幂等移除旧的 manual 挂载行（避免与 bundle 双挂载）
+# Step 4: idempotently remove the old manual mount line (avoid double mount)
 $mountScript = @'
 const fs = require("fs");
 const p = process.argv[2];
@@ -225,27 +286,27 @@ $mountOut = node $mountJs "$PATCH_YML" 2>&1
 $mountCode = $LASTEXITCODE
 Remove-Item -LiteralPath $mountJs -Force -ErrorAction SilentlyContinue
 $mountResult = (($mountOut | Out-String)).Trim()
-if ($mountCode -ne 0) { Die "处理 $PATCH_YML 失败（node 退出码 $mountCode）：$mountResult" }
+if ($mountCode -ne 0) { Die "Failed to process $PATCH_YML (node exit code $mountCode): $mountResult" }
 if ($mountResult -eq 'removed') {
-  Say "已从 $PATCH_YML 移除旧的 better-sidebar 手动挂载行（bundle 通道接管挂载）"
+  Say "Removed the old better-sidebar manual mount line from $PATCH_YML (bundle channel now owns mounting)"
 } else {
-  Say '无旧手动挂载行，跳过'
+  Say 'No old manual mount line, skipping'
 }
 
-Say "安装完成：$PKG@$SPEC"
+Say "Install complete: $PKG@$SPEC"
 
-# 步骤 5：重启提示
+# Step 5: restart hint
 if ($Restart) {
   if (Get-Command pm2 -ErrorAction SilentlyContinue) {
-    Say '重启 dsh-web（pm2）...'
+    Say 'Restarting dsh-web (pm2)...'
     pm2 restart dsh-web
-    if ($LASTEXITCODE -ne 0) { Warn 'pm2 restart 失败，请手动重启 DSH' }
+    if ($LASTEXITCODE -ne 0) { Warn 'pm2 restart failed; please restart DSH manually' }
   } else {
-    Warn '未找到 pm2，请手动重启 DSH（如：pm2 restart dsh-web 或 dsh web）'
+    Warn 'pm2 not found; please restart DSH manually (e.g. pm2 restart dsh-web, or dsh web)'
   }
 } else {
-  Say '下一步：重启 DSH 并硬刷新（Ctrl+Shift+R / Cmd+Shift+R）使新副本生效。'
+  Say 'Next: restart DSH and hard-refresh (Ctrl+Shift+R / Cmd+Shift+R) to activate the new copy.'
   if (Get-Command pm2 -ErrorAction SilentlyContinue) {
-    Say '本机可用：pm2 restart dsh-web（会短暂断开当前页面会话）'
+    Say 'pm2 available here: pm2 restart dsh-web (briefly drops current page sessions)'
   }
 }
