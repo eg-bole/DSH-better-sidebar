@@ -22,7 +22,9 @@
 #
 # 环境（均可省略，脚本会自动探测）：
 #   DSH_HOME    默认 ~/.dsh（Windows Git Bash 下回退 $USERPROFILE/.dsh）
-#   REGISTRY    默认 https://registry.npmjs.org（发布源；装依赖仍走 pnpm 配置）
+#   REGISTRY    默认跟随 npm 已配置的 registry（npm config get registry），
+#               取不到时回退 https://registry.npmjs.org（仅用于解析最新版本；
+#               装依赖仍走 pnpm 配置）
 #   DSH_CMD     默认优先用 PATH 上的 `dsh`，缺省回退 npx -y --package @deepseek-ai/dsh
 #
 # 说明：
@@ -33,6 +35,9 @@
 #   minimumReleaseAgeExclude（幂等），放行本插件，避免"重跑一次才成功"。
 # - 老版本（<0.10.2）用手动挂载行，bundle 通道激活后需移除，否则双挂载
 #   （Node 半挂两次、页面两个侧边栏）。脚本会幂等移除 better-sidebar 挂载行。
+# - Windows 记事本等编辑器保存 profile 的 package.json 时会带上 UTF-8 BOM，
+#   CLI 的 JSON.parse 遇 BOM 直接抛 SyntaxError。脚本会幂等去除 BOM。
+# - dsh CLI 在 profile 目录里用 pnpm 装依赖，pnpm 需在 PATH 上（脚本前置校验）。
 # - 回滚：dsh plugin --profile web remove dsh-better-sidebar，或把 profile 依赖
 #   改回 "dsh-better-sidebar": "link:<路径>" 再 pnpm install。
 # =============================================================================
@@ -60,6 +65,12 @@ DSH_HOME="${DSH_HOME:-${HOME:-${USERPROFILE:-}}/.dsh}"
 PROFILE_DIR="$DSH_HOME/profiles/web"
 WS_YML="$PROFILE_DIR/pnpm-workspace.yaml"
 PATCH_YML="$PROFILE_DIR/cordis.patch.yml"
+# registry：REGISTRY 环境变量 > npm 已配置的 registry > npmjs 官方源
+# （仅用于 npm/pnpm view 解析最新版本；装依赖仍走 pnpm 自己的配置）
+REGISTRY="${REGISTRY:-}"
+if [ -z "$REGISTRY" ] && command -v npm >/dev/null 2>&1; then
+  REGISTRY="$(npm config get registry 2>/dev/null | tail -n 1 | tr -d '[:space:]')"
+fi
 REGISTRY="${REGISTRY:-https://registry.npmjs.org}"
 PKG="dsh-better-sidebar"
 DSH_CMD="${DSH_CMD:-dsh}"
@@ -118,6 +129,7 @@ dsh_cli() {
 
 # 前置校验
 command -v node >/dev/null 2>&1 || die "未找到 node（DSH 运行需要 Node.js ≥ 20），请先安装 Node.js 并加入 PATH。"
+command -v pnpm >/dev/null 2>&1 || die "未找到 pnpm（dsh CLI 用 pnpm 安装插件依赖），请先安装：npm install -g pnpm"
 
 [ -d "$PROFILE_DIR" ] || die "找不到 profile 目录：${PROFILE_DIR}（请先安装并运行过一次 dsh web）"
 [ -f "$WS_YML" ]      || die "找不到 ${WS_YML}（请先初始化 web profile）"
@@ -128,6 +140,7 @@ say "目标：$CLI plugin --profile web add $PKG@${SPEC}（profile: ${PROFILE_DI
 
 if [ "$DRY_RUN" = true ]; then
   say "[dry-run] 步骤 1：确保 $WS_YML 含 allowBuilds（node-pty/protobufjs: true）与 minimumReleaseAgeExclude（${PKG}）"
+  say "[dry-run] 步骤 1.5：若 $PROFILE_DIR/package.json 带 UTF-8 BOM 则去除（CLI 的 JSON.parse 遇 BOM 会崩）"
   say "[dry-run] 步骤 2：执行 $CLI plugin --profile web add $PKG@${SPEC}（安装 + bundle 自动注册）"
   say "[dry-run] 步骤 3：校验 dsh.profile.bundles 含 $PKG"
   say "[dry-run] 步骤 4：幂等移除 $PATCH_YML 里旧的 better-sidebar 手动挂载行（避免双挂载）"
@@ -166,6 +179,21 @@ console.log(t === before ? "unchanged" : "updated");
 [ "$WS_RESULT" = "updated" ] \
   && say "已确保 ${WS_YML}：allowBuilds（node-pty/protobufjs: true）+ minimumReleaseAgeExclude（${PKG}）" \
   || say "workspace 设置已就绪，跳过"
+
+# 步骤 1.5：去除 profile package.json 的 UTF-8 BOM（幂等）
+# Windows 记事本等编辑器保存时会写入 BOM，CLI 的 readProfileManifest 用
+# JSON.parse 直接解析，遇 BOM 抛 SyntaxError: Unexpected token '﻿'
+BOM_RESULT="$(node -e '
+const fs = require("fs");
+const p = process.argv[1];
+if (!fs.existsSync(p)) { console.log("none"); process.exit(0); }
+const t = fs.readFileSync(p, "utf8");
+if (t.charCodeAt(0) === 0xFEFF) { fs.writeFileSync(p, t.slice(1)); console.log("removed"); }
+else console.log("none");
+' "$PROFILE_DIR/package.json")"
+[ "$BOM_RESULT" = "removed" ] \
+  && say "已去除 ${PROFILE_DIR}/package.json 开头的 UTF-8 BOM（避免 CLI JSON.parse 崩溃）" \
+  || true
 
 # 步骤 2：官方 CLI 安装 + bundle 自动注册（含挂载）
 say "执行 $CLI plugin --profile web add $PKG@$SPEC ..."
