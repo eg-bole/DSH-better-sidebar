@@ -9,10 +9,13 @@
 #
 # 流程（由 bin/index.js 执行）：
 #   1. 在 checkout 里构建 dev 源码：pnpm install --no-frozen-lockfile + pnpm build；
-#   2. 把构建产物持久化到 <profile>/plugins/dsh-better-sidebar（link 目标）；
-#   3. 通过官方通道安装：dsh plugin --profile <名> add link:<该目录>，
-#      CLI 的 bundle 协调自动把 dsh-better-sidebar 加进 dsh.profile.bundles，
-#      下次启动即挂载（包的 dsh.bundle.patch 生效）——无需手写 cordis.patch.yml；
+#   2. 把构建产物持久化到 <profile>/plugins/dsh-better-sidebar（file: 目标，
+#      并摘除 prepare 脚本）；
+#   3. 通过官方通道安装：dsh plugin --profile <名> add file:<该目录>——
+#      file: 会把插件的运行时依赖装进 profile 依赖图（link: 不会，会导致启动时
+#      Cannot find package 'schemastery'），CLI 的 bundle 协调自动把
+#      dsh-better-sidebar 加进 dsh.profile.bundles，下次启动即挂载
+#      （包的 dsh.bundle.patch 生效）——无需手写 cordis.patch.yml；
 #   4. 幂等预写 pnpm-workspace.yaml（allowBuilds + minimumReleaseAgeExclude）
 #      并清理旧版本手写挂载行，避免 pnpm 11 拦截 / 双挂载。
 #

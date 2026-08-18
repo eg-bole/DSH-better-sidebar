@@ -5,9 +5,18 @@
  * 设计：纯 Node、零依赖、可 --dry-run。
  * 差异：本插件是 TypeScript 源码 + 需构建（tsc + tsdown），所以 `install --local`
  * 会先在 checkout 里构建（pnpm install + pnpm build），再把构建产物持久化到
- * profile 下，通过官方 CLI 的 link 通道挂载：
+ * profile 下，通过官方 CLI 的 file: 目录通道挂载：
  *
- *   dsh plugin --profile <name> add link:<profile>/plugins/dsh-better-sidebar
+ *   dsh plugin --profile <name> add file:<profile>/plugins/dsh-better-sidebar
+ *
+ * 用 file: 而不是 link: 是有意的：pnpm 对 link: 依赖只建符号链接、**不会安装被
+ * 链接包自己的依赖**——持久化副本是 pack 解包（无 node_modules），启动时会报
+ * `Cannot find package 'schemastery'` 导致整个插件树加载失败。file: 目录依赖会
+ * 把包的 dependencies 装进 profile 的依赖图（DSH profile 模板 nodeLinker: hoisted，
+ * 全部 hoist 到 <profile>/node_modules 顶层），持久化副本沿 node_modules 向上查找
+ * 即可解析——与官方 `dsh plugin add dsh-better-sidebar@latest` 以及 CI 的
+ * `file:<tarball>` 通道行为一致。每次重跑 install 都会重新解析（pnpm 按目录内容
+ * 校验 file: 依赖），新版本增减的依赖无需手工动 lockfile。
  *
  * CLI 的 bundle 协调会把 dsh-better-sidebar 加进 dsh.profile.bundles，下次启动
  * 即挂载（包的 dsh.bundle.patch 生效）——无需手写 cordis.patch.yml。
@@ -34,6 +43,9 @@
  *   pnpm-workspace.yaml（allowBuilds + minimumReleaseAgeExclude），与 scripts/install.sh 一致。
  * - 持久化副本放在 <profile>/plugins/dsh-better-sidebar。
  *   重跑 install 会重新构建并覆盖（更新 dev 版本）。
+ * - 持久化副本的 package.json 会摘掉 prepare/prepublishOnly 脚本：pnpm 对
+ *   file: 目录依赖会执行其生命周期脚本，prepare 在无 devDeps 的副本里跑 tsdown
+ *   会失败；摘掉后安装行为与注册表安装一致（不重构建）。
  * - 回滚：`node bin/index.js remove` 后 `dsh plugin --profile web add dsh-better-sidebar@latest`。
  * @module dsh-better-sidebar/bin
  */
@@ -224,7 +236,7 @@ function packCheckout(localDir) {
 }
 
 /**
- * Persist the packed content under the profile (link: targets must outlive the
+ * Persist the packed content under the profile (file: targets must outlive the
  * fetch). Extracting the npm tarball — rather than copying the whole checkout —
  * persists exactly what a published install would contain (package.json, lib/,
  * icons/, src/, scripts/… and no repo junk like tests/ or local builds).
@@ -233,15 +245,40 @@ function persistLocalPackage(checkout, dest, tarball) {
   rmSync(dest, { recursive: true, force: true })
   mkdirSync(dest, { recursive: true })
   run('tar', ['-xzf', tarball, '-C', dest, '--strip-components=1'])
+  neutralizePersistedManifest(dest)
   return dest
 }
 
 /**
+ * Drop lifecycle scripts from the persisted manifest. pnpm runs the
+ * `prepare` script of file:-linked directory dependencies while installing
+ * them into the profile graph — with no devDependencies in this pack-extracted
+ * copy, `prepare: tsdown` would fail the install. Removing it makes the
+ * file: install behave like a registry install (no rebuild on install).
+ */
+function neutralizePersistedManifest(dest) {
+  const manifestPath = join(dest, 'package.json')
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (manifest.scripts === undefined || typeof manifest.scripts !== 'object') return
+  let changed = false
+  for (const name of ['prepare', 'prepublishOnly']) {
+    if (name in manifest.scripts) {
+      delete manifest.scripts[name]
+      changed = true
+    }
+  }
+  if (changed) {
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
+    log(`已从持久化副本摘除生命周期脚本 prepare/prepublishOnly（file: 安装不再触发构建）`)
+  }
+}
+
+/**
  * Upgrade transition: a previous install may have left `dependencies[PKG]` as a
- * `file:` spec (a tarball that no longer exists — e.g. replaced by a newer
+ * `file:` spec pointing at a tarball that no longer exists (replaced by a newer
  * build). `dsh plugin add` forwards to `pnpm add`, which re-resolves every
  * existing dependency and would fail on the missing tarball. Rewrite such a
- * stale `file:` entry to the intended link target before adding.
+ * stale `file:` entry to the intended target before adding.
  */
 function normalizeStaleDependency(profileDir, dest) {
   const manifestPath = join(profileDir, 'package.json')
@@ -252,22 +289,29 @@ function normalizeStaleDependency(profileDir, dest) {
     && current.startsWith('file:')
     && !existsSync(current.replace(/^file:/, ''))
   if (!stale) return false
-  manifest.dependencies[PKG] = `link:${dest}`
+  manifest.dependencies[PKG] = `file:${dest}`
   writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`)
-  log(`升级过渡：${display(manifestPath)} 里失效的 file: 依赖已改写为 link:${display(dest)}`)
+  log(`升级过渡：${display(manifestPath)} 里失效的 file: 依赖已改写为 file:${display(dest)}`)
   return true
 }
 
 /**
- * Rebuild the profile lockfile against the (already-updated) manifest. A
- * normal `pnpm add` re-fetches an existing same-name dependency from its
- * recorded lockfile spec — so upgrading from an old file: install would still
- * try to read the deleted tarball. A plain `pnpm install` reconciles to the
- * manifest instead: it prunes the orphaned old spec and links the new one.
+ * Verify the plugin's prod dependencies landed in the profile's hoisted
+ * node_modules. DSH's profile template uses `nodeLinker: hoisted`, so a
+ * file:-installed package's dependencies sit at <profile>/node_modules and the
+ * persisted copy resolves them by walking up. If this probe fails, boot dies
+ * with `Cannot find package 'schemastery'` — fail fast here instead.
  */
-function reconcileProfileInstall(profileDir) {
-  log(`pnpm install（${display(profileDir)}，按更新后的 manifest 重建 lockfile）...`)
-  run('pnpm', ['install'], profileDir)
+function verifyProfileDeps(profileDir, probe = 'schemastery') {
+  const probeDir = join(profileDir, 'node_modules', probe)
+  if (existsSync(join(probeDir, 'package.json'))) {
+    log(`依赖就绪：${display(probeDir)} 存在（插件运行依赖已装入 profile 依赖图）`)
+    return
+  }
+  throw new Error(
+    `插件运行依赖没有装进 profile：${display(join(profileDir, 'node_modules'))} 下找不到 ${probe}。`
+    + '请检查上方 pnpm 输出（网络 / 代理 / 构建脚本拦截），修正后重跑安装。',
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -329,10 +373,11 @@ function install(options) {
   if (dryRun) {
     say('[dry-run] 步骤 1-2/5：pnpm install + pnpm build（dev 源码 → lib/）')
     say('[dry-run] 步骤 3/5：pnpm pack（npm 文件白名单 → tarball）')
-    say(`[dry-run] 步骤 4/5：解包构建产物到 ${display(persistedDir(profileDir))}（link 目标），`
-      + '并幂等改写失效的 file: 依赖、确保 pnpm-workspace.yaml 放行构建')
-    say(`[dry-run] 步骤 5/5：dsh plugin --profile ${profile} add link:<持久化目录>，然后校验`
-      + ` dsh.profile.bundles 含 ${PKG} 并移除旧 manual 挂载行`)
+    say(`[dry-run] 步骤 4/5：解包构建产物到 ${display(persistedDir(profileDir))}（file: 目标，`
+      + '摘除 prepare 脚本），并幂等改写失效的 file: 依赖、确保 pnpm-workspace.yaml 放行构建')
+    say(`[dry-run] 步骤 5/5：dsh plugin --profile ${profile} add file:<持久化目录>（依赖随`
+      + 'file: 安装装入 profile 依赖图），然后校验 dsh.profile.bundles 含 '
+      + `${PKG}、schemastery 可解析、旧 manual 挂载行已移除`)
     return
   }
   buildCheckout(checkout)
@@ -340,20 +385,23 @@ function install(options) {
   const dest = persistedDir(profileDir)
   log(`[4/5] 解包构建产物到 ${display(dest)}...`)
   persistLocalPackage(checkout, dest, tarball)
-  say(`构建产物已持久化：${display(dest)}（link 挂载目标，v${versionOf(dest)}）`)
+  say(`构建产物已持久化：${display(dest)}（file: 挂载目标，v${versionOf(dest)}）`)
 
   // -- upgrade transition + workspace pre-write --
   normalizeStaleDependency(profileDir, dest)
   ensureWorkspaceSettings(wsYml)
-  // Rebuild manifest→lockfile→node_modules before the official add: a stale
-  // `pnpm add` for an existing same-name dep refetches the OLD recorded spec
-  // (a deleted file: tarball would ENOENT) — a plain install prunes it instead.
-  reconcileProfileInstall(profileDir)
 
-  // -- official CLI channel (bundle coordination always reconciles) --
-  const spec = `link:${dest}`
+  // -- official CLI channel: file: dir spec. pnpm installs the package's
+  //    dependencies into the profile graph (link: never did — the boot used to
+  //    die with `Cannot find package 'schemastery'`) and re-resolves the dir
+  //    by content on every run, so updated dev builds pick up dependency
+  //    changes without touching the profile lockfile. --
+  const spec = `file:${dest}`
   say(`执行 dsh plugin --profile ${profile} add ${spec} ...`)
   runDshPlugin(profile, ['add', spec])
+
+  // -- verify the plugin's prod deps landed in the profile (hoisted layout) --
+  verifyProfileDeps(profileDir)
 
   // -- verify the bundle registered (mount is then automatic) --
   const after = readProfileManifestSafe(profileDir)
@@ -370,7 +418,7 @@ function install(options) {
   }
 
   log('')
-  say(`安装完成：${PKG}@${versionOf(dest)}（dev 构建，link 挂载到 ${profile} profile）`)
+  say(`安装完成：${PKG}@${versionOf(dest)}（dev 构建，file: 挂载到 ${profile} profile，依赖已装入 profile）`)
   if (options.restart === true) maybeRestart()
   else suggestRestart()
 }
@@ -402,7 +450,7 @@ function status(options) {
   const persisted = existsSync(join(dest, 'package.json'))
   log(`profile:        ${profile}（${display(profileDir)}）`)
   log(`bundle 注册:     ${registered ? 'yes' : 'no'}`)
-  log(`link 副本:       ${persisted ? 'yes' : 'no'}（${display(dest)}）`)
+  log(`副本:            ${persisted ? 'yes' : 'no'}（${display(dest)}）`)
   if (persisted) log(`  构建版本:       ${join(dest, 'package.json')} → ${versionOf(dest)}`)
   const patchPath = join(profileDir, 'cordis.patch.yml')
   if (existsSync(patchPath)) {
@@ -472,7 +520,7 @@ function printHelp() {
   log('  help       显示本帮助')
   log('')
   log('选项（命令前后均可）：')
-  log('  --local <path>  源码 checkout 路径（build + link 挂载）')
+  log('  --local <path>  源码 checkout 路径（build + file: 挂载，依赖装进 profile）')
   log('  --profile <名>  目标 profile（缺省 web）')
   log('  --force         即使 bundle 已注册也重装（更新 dev 构建）')
   log('  --dry-run       只打印将执行的操作，不写任何文件')
