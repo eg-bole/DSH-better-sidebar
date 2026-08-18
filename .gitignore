@@ -154,3 +154,9 @@ registry/
 playwright-report/
 test-results/
 
+# personal scratch workspace
+.scratch/
+
+# local tooling installers
+*.deb
+
