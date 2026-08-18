@@ -71,6 +71,30 @@
 
 ## 🚀 安装
 
+<details>
+<summary><b>个人 dev 分支（从自己的 fork 安装）</b></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eg-bole/DSH-better-sidebar/dev/install.sh | bash
+```
+
+重跑同一行命令即可更新到最新 dev。
+
+</details>
+
+<details>
+<summary><b>从源码安装（本地 checkout）</b></summary>
+
+```sh
+git clone https://github.com/omdsh-dev/DSH-better-sidebar.git
+cd DSH-better-sidebar
+node bin/index.js install --local .   # 默认装进 web profile；换 profile 加 --profile <名>
+```
+
+与 dev 分支共用同一个安装器，但直接从本地源码构建（官方 link 通道挂载）。更新：`git pull` 后重跑同一行命令。
+
+</details>
+
 **前置**：已装好 DSH（`dsh web` 能正常运行），Node.js ≥ 20、pnpm ≥ 10。
 
 ```sh
@@ -106,7 +130,7 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 </details>
 
 <details>
-<summary><b>从源码安装 / 开发（可选，替代 npm 方式）</b></summary>
+<summary><b>手动挂载 / 开发调试（可选，替代 npm 方式）</b></summary>
 
 调试本地改动或跟随开发分支时，把依赖指向本地克隆并自行构建：
 

@@ -102,6 +102,30 @@
 
 ## 🚀 Installation
 
+<details>
+<summary><b>Personal dev branch (one-line install from your own fork)</b></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/eg-bole/DSH-better-sidebar/dev/install.sh | bash
+```
+
+Re-run the same one-liner to update to the latest dev build.
+
+</details>
+
+<details>
+<summary><b>Install from source (local checkout)</b></summary>
+
+```sh
+git clone https://github.com/omdsh-dev/DSH-better-sidebar.git
+cd DSH-better-sidebar
+node bin/index.js install --local .   # installs into the web profile by default; add --profile <name> for another
+```
+
+Same installer as the dev branch, but builds straight from your local checkout (mounted via the official link channel). Update: `git pull` then re-run the same command.
+
+</details>
+
 **Prerequisites**: DSH installed (`dsh web` boots), Node.js ≥ 20, pnpm ≥ 10.
 
 ```sh
@@ -137,7 +161,7 @@ or bump the version in `~/.dsh/profiles/web/package.json` (e.g. `"^0.13.0"`) and
 </details>
 
 <details>
-<summary><b>Install from source / develop (optional — alternative to the npm flow)</b></summary>
+<summary><b>Manual mount / develop (optional — alternative to the npm flow)</b></summary>
 
 To debug local changes or track the dev branch, point the dependency at a local clone and build it yourself:
 
