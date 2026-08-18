@@ -14,28 +14,32 @@
  * action (the host serves raw bytes, binary-safe); every row can copy the
  * relative or absolute path (with a brief "copied" label replacing the
  * button after a successful write).
+ *
+ * File / folder rows render the VSCode-style icon theme (vscode-icons port,
+ * see src/client/icons-theme.tsx): the icon is derived from the entry's
+ * basename (exact filename / extension matching), folders switch between
+ * open / closed variants on expansion, light / dark variants follow the
+ * host color scheme, and the root row shows the root-folder glyph.
  */
 import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconCodeOutline16, IconCopyOutline16, IconDownloadOutline16, IconFolderClose16, IconFolderOpen16,
+  IconCodeOutline16, IconCopyOutline16, IconDownloadOutline16, IconFolderOpen16,
   IconLinkOutline16, Menu, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { api, downloadUrl, type FsEntry } from './api.ts'
-import { relativeTo } from './paths.ts'
+import { ExplorerFileIcon, ExplorerFolderIcon } from './icons-theme.tsx'
+import { baseName, relativeTo } from './paths.ts'
 import { t } from './locales.ts'
 import css from './sidebar.module.css'
+
+/** Root label / icon-key derivation (see paths.ts); re-exported for callers
+ *  that title tabs with the file's basename (EditorHost). */
+export { baseName }
 
 interface LevelData {
   entries?: FsEntry[]
   error?: string
-}
-
-/** Root label: the last path segment (mirror of the host rootLabel). */
-export function baseName(path: string): string {
-  const trimmed = path.replace(/[\\/]+$/, '')
-  const at = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
-  return at === -1 ? trimmed : trimmed.slice(at + 1)
 }
 
 /** How long the row's "copied" label stays after a successful write. */
@@ -181,7 +185,7 @@ export function FileTree(props: {
               }}
               onContextMenu={(event) => { openRowMenu(event, entry.path, true) }}
             >
-              {isOpen ? <IconFolderOpen16 size={14} /> : <IconFolderClose16 size={14} />}
+              <ExplorerFolderIcon name={entry.name} open={isOpen} />
               <span className={css.explorerName}>{entry.name}</span>
               {entry.isSymlink && <IconLinkOutline16 size={12} className={css.explorerSymlink} />}
               {rowActions(entry)}
@@ -207,7 +211,7 @@ export function FileTree(props: {
           }}
           onContextMenu={(event) => { openRowMenu(event, entry.path, false) }}
         >
-          <IconCodeOutline16 size={14} />
+          <ExplorerFileIcon name={entry.name} />
           <span className={css.explorerName}>{entry.name}</span>
           {entry.isSymlink && <IconLinkOutline16 size={12} className={css.explorerSymlink} />}
           {rowActions(entry)}
@@ -227,7 +231,7 @@ export function FileTree(props: {
             style={{ paddingLeft: 6 }}
             onContextMenu={(event) => { openRowMenu(event, root, true) }}
           >
-            <IconFolderOpen16 size={14} />
+            <ExplorerFolderIcon name={baseName(root)} open root />
             <span className={css.explorerName}>{baseName(root)}</span>
             {copiedPath === root
               ? <span className={css.explorerCopied}>{t('copied')}</span>
