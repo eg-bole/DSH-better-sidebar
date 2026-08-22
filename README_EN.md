@@ -58,13 +58,35 @@
 ## 🚀 Installation
 
 <details>
-<summary><b>Personal dev branch (one-line install from your own fork)</b></summary>
+<summary><b>Install from GitHub (recommended — stays in sync with the dev branch)</b></summary>
+
+The same `dsh plugin add` flow as upstream, with the spec pointing straight at this repository (`#ref` picks the branch):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eg-bole/DSH-better-sidebar/dev/install.sh | bash
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"   # first run fails: pnpm 11 blocks node-pty build scripts (the dependency is still written)
+cd ~/.dsh/profiles/web && pnpm approve-builds --all      # allow the build scripts (re-runs the install automatically)
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"   # re-run succeeds
 ```
 
-Re-run the same one-liner to update to the latest dev build.
+Want a different branch / tag? Swap `#dev` for `#main`, `#feat/vscode-icons-theme` or `#v0.15.1` (no `#ref` means the repository's default branch).
+
+Then **hard-refresh the browser** (Cmd/Ctrl+Shift+R) to see the sidebar (DSH hot-reloads client changes; only host-half updates need a restart).
+
+</details>
+
+<details>
+<summary><b>Or let DSH install it for you</b></summary>
+
+Paste this prompt into any DSH session:
+
+```text
+Install the dsh-better-sidebar plugin (a sidebar workbench for DSH):
+1. Run: dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev" (the first run fails because pnpm 11 blocks node-pty build scripts — that's expected)
+2. In ~/.dsh/profiles/web run: pnpm approve-builds --all (allows the build scripts and re-runs the install)
+3. Run the add command again: dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"
+4. When done, remind me to hard-refresh the browser (Cmd/Ctrl+Shift+R)
+If anything fails, check the troubleshooting table in this README.
+```
 
 </details>
 
@@ -72,12 +94,12 @@ Re-run the same one-liner to update to the latest dev build.
 <summary><b>Install from source (local checkout)</b></summary>
 
 ```sh
-git clone https://github.com/omdsh-dev/DSH-better-sidebar.git
+git clone https://github.com/eg-bole/DSH-better-sidebar.git
 cd DSH-better-sidebar
 node bin/index.js install --local .   # installs into the web profile by default; add --profile <name> for another
 ```
 
-Same installer as the dev branch, but builds straight from your local checkout (mounted via the official link channel). Update: `git pull` then re-run the same command.
+Builds straight from your local checkout (mounted via the local link channel). Update: `git pull` then re-run the same command.
 
 </details>
 
@@ -86,33 +108,14 @@ Same installer as the dev branch, but builds straight from your local checkout (
 **Supported DSH versions**:
 <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="Supported DSH versions: 0.1.0-rc.8 · 0.1.1-rc.1 · 0.1.1-rc.2" src="https://img.shields.io/badge/DSH-0.1.0--rc.8_%C2%B7_0.1.1--rc.1_%C2%B7_0.1.1--rc.2-4d6bfe" /></a>
 
-```sh
-dsh plugin --profile web add dsh-better-sidebar@latest   # first run fails: pnpm 11 blocks node-pty build scripts (the dependency is still written)
-cd ~/.dsh/profiles/web && pnpm approve-builds --all      # allow the build scripts (re-runs the install automatically)
-dsh plugin --profile web add dsh-better-sidebar@latest   # re-run succeeds
-```
-
-Then **hard-refresh the browser** (Cmd/Ctrl+Shift+R) to see the sidebar (DSH hot-reloads client changes; only host-half updates need a restart).
-
-**Or let DSH install it for you** — paste this prompt into any DSH session:
-
-```text
-Install the dsh-better-sidebar plugin (a sidebar workbench for DSH):
-1. Run: dsh plugin --profile web add dsh-better-sidebar@latest (the first run fails because pnpm 11 blocks node-pty build scripts — that's expected)
-2. In ~/.dsh/profiles/web run: pnpm approve-builds --all (allows the build scripts and re-runs the install)
-3. Run the add command again: dsh plugin --profile web add dsh-better-sidebar@latest
-4. When done, remind me to hard-refresh the browser (Cmd/Ctrl+Shift+R)
-If anything fails, check the troubleshooting table in the README at https://github.com/omdsh-dev/DSH-better-sidebar
-```
-
 <details>
 <summary><b>Updating</b></summary>
 
 ```sh
-dsh plugin --profile web add dsh-better-sidebar@latest
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"
 ```
 
-or bump the version in `~/.dsh/profiles/web/package.json` (e.g. `"^0.15.0"`) and run `pnpm install`. Then hard-refresh the browser (Cmd/Ctrl+Shift+R) — client changes do not need a DSH restart.
+Then hard-refresh the browser (Cmd/Ctrl+Shift+R) — client changes do not need a DSH restart.
 
 </details>
 
@@ -122,22 +125,22 @@ or bump the version in `~/.dsh/profiles/web/package.json` (e.g. `"^0.15.0"`) and
 | Symptom | Cause & fix |
 |---|---|
 | `Ignored build scripts` | pnpm 11 blocked build scripts. Run `pnpm approve-builds --all` in the profile directory (`~/.dsh/profiles/web`). |
-| `minimum release age` / version `< 24h` | The release is younger than 24 hours. Wait, or re-run once (pnpm auto-adds `minimumReleaseAgeExclude`). |
 | "profile directory not found" | Run `dsh web` once so it initializes `~/.dsh/profiles/web`. |
+| Want to switch the installed branch / tag | A GitHub source is pinned by `#ref` and pnpm caches the resolution. Before switching, run `dsh plugin --profile web remove dsh-better-sidebar`, then add the new ref — avoids stale resolution residue. |
 | Two sidebars on the page | Double-mount. Old hand-written line: `~/.dsh/profiles/web/cordis.patch.yml` still has `- insert: ... better-sidebar ...` — delete it (a same-id duplicate mount makes the loader fail loudly with `duplicate loader entry id`). When an aggregate bundle (e.g. `@linxin666/dsh-web-ui-all`) mounts this package under a **different** id, the plugin's own bundle patch backs off automatically since 0.13.x (it detects an already-enabled mount of the same package name and does not mount itself) — no manual fix needed; if it still double-mounts, make sure the aggregate bundle precedes `dsh-better-sidebar` in `dsh.profile.bundles`. |
 | Terminal fails on Windows | `node-pty` relies on prebuilt binaries; if none match your Node version, install a build toolchain (VS Build Tools). Mainstream Node versions are usually covered. |
 | Terminal shows "node-pty failed to load" | The `node-pty` install is missing or broken (e.g. pnpm skipped its build script). The terminal banner shows a repair command — copy it into a terminal/cmd on the DSH machine and run it (in `~/.dsh/profiles/web`: `pnpm approve-builds --all && pnpm rebuild node-pty`), then restart DSH and click Retry. The plugin and DSH core share the same `node-pty@^1.1.0`, so the repair restores both. |
-| `dsh: command not found` | Install DSH first, or run `npx -y --package @deepseek-ai/dsh dsh plugin --profile web add dsh-better-sidebar@latest`. |
+| `dsh: command not found` | Install DSH first, or run `npx -y --package @deepseek-ai/dsh dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"`. |
 
 </details>
 
 <details>
-<summary><b>Manual mount / develop (optional — alternative to the npm flow)</b></summary>
+<summary><b>Manual mount / develop (optional — alternative to the GitHub flow)</b></summary>
 
-To debug local changes or track the dev branch, point the dependency at a local clone and build it yourself:
+To debug local changes, point the dependency at a local clone and build it yourself:
 
 ```text
-1. git clone https://github.com/omdsh-dev/DSH-better-sidebar.git ~/Code/DSH-better-sidebar
+1. git clone https://github.com/eg-bole/DSH-better-sidebar.git ~/Code/DSH-better-sidebar
    cd ~/Code/DSH-better-sidebar && pnpm install && pnpm build
 2. In ~/.dsh/profiles/web/package.json dependencies write "dsh-better-sidebar": "link:<absolute path of the clone>"
 3. Append this mount line to ~/.dsh/profiles/web/cordis.patch.yml (to pick the terminal shell, add `config.shell`; `config.shellArgs` starts it with explicit args — when non-empty they replace the default `-l`. When omitted the host resolves `$SHELL` / the login shell / powershell.exe):
@@ -153,7 +156,7 @@ To debug local changes or track the dev branch, point the dependency at a local 
 5. Restart DSH and hard-refresh
 ```
 
-Update: `git pull && pnpm install && pnpm build` → just hard-refresh the browser (client changes hot-reload; only host-half changes need a DSH restart). To switch back to the npm channel, restore `"dsh-better-sidebar": "^0.15.0"` and re-run `pnpm install`.
+Update: `git pull && pnpm install && pnpm build` → just hard-refresh the browser (client changes hot-reload; only host-half changes need a DSH restart). To switch back to the GitHub install channel, drop the link dependency and re-run the `dsh plugin add` command above.
 
 </details>
 
@@ -163,7 +166,7 @@ Update: `git pull && pnpm install && pnpm build` → just hard-refresh the brows
 Prerequisite: DSH with [plugin-registry](https://github.com/dsh-external/plugin-registry) integrated (`dsh registry` available). **Enabling both channels double-mounts** (the Node half loads twice, the page gets two sidebars).
 
 ```sh
-git clone https://github.com/omdsh-dev/DSH-better-sidebar.git && cd DSH-better-sidebar
+git clone https://github.com/eg-bole/DSH-better-sidebar.git && cd DSH-better-sidebar
 pnpm install && pnpm build
 node scripts/package-registry.mjs   # assemble the registry/ staging (manifest + artifacts + README, not committed)
 dsh registry install ./registry     # install (disabled by default)

@@ -58,13 +58,35 @@
 ## 🚀 安装
 
 <details>
-<summary><b>个人 dev 分支（从自己的 fork 安装）</b></summary>
+<summary><b>从 GitHub 安装（推荐，代码与 dev 分支保持同步）</b></summary>
+
+与上游 `dsh plugin add` 完全相同的流程，spec 直接指向本项目仓库（`#ref` 选分支）：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/eg-bole/DSH-better-sidebar/dev/install.sh | bash
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"   # 首次会因 pnpm 11 拦截 node-pty 构建脚本而失败（依赖已写入）
+cd ~/.dsh/profiles/web && pnpm approve-builds --all      # 放行构建脚本（自动重跑安装）
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"   # 重跑即成功
 ```
 
-重跑同一行命令即可更新到最新 dev。
+想装别的分支 / tag：把 `#dev` 换成 `#main`、`#feat/vscode-icons-theme` 或 `#v0.15.1`（省略 `#ref` 即仓库默认分支）。
+
+装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可看到侧边栏（DSH 对 client 改动热加载，无需重启；仅 host 半更新时需要重启）。
+
+</details>
+
+<details>
+<summary><b>让 DSH 自己装</b></summary>
+
+把下面这段提示词发给任意一个 DSH 会话：
+
+```text
+帮我安装 dsh-better-sidebar 插件（DSH 侧边栏工作台），步骤：
+1. 执行 dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"（首次会被 pnpm 11 拦截 node-pty 构建脚本而失败，属正常）
+2. 在 ~/.dsh/profiles/web 下执行 pnpm approve-builds --all（放行构建脚本，会自动重跑安装）
+3. 再次执行 dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"
+4. 完成后提醒我硬刷新浏览器（Cmd/Ctrl+Shift+R）
+遇到报错先查本 README 的常见问题表。
+```
 
 </details>
 
@@ -72,12 +94,12 @@ curl -fsSL https://raw.githubusercontent.com/eg-bole/DSH-better-sidebar/dev/inst
 <summary><b>从源码安装（本地 checkout）</b></summary>
 
 ```sh
-git clone https://github.com/omdsh-dev/DSH-better-sidebar.git
+git clone https://github.com/eg-bole/DSH-better-sidebar.git
 cd DSH-better-sidebar
 node bin/index.js install --local .   # 默认装进 web profile；换 profile 加 --profile <名>
 ```
 
-与 dev 分支共用同一个安装器，但直接从本地源码构建（官方 link 通道挂载）。更新：`git pull` 后重跑同一行命令。
+直接从本地源码构建（本地 link 通道挂载）。更新：`git pull` 后重跑同一行命令。
 
 </details>
 
@@ -86,33 +108,14 @@ node bin/index.js install --local .   # 默认装进 web profile；换 profile �
 **支持的 DSH 版本**：
 <a href="https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions"><img alt="支持的 DSH 版本：0.1.0-rc.8 · 0.1.1-rc.1 · 0.1.1-rc.2" src="https://img.shields.io/badge/DSH-0.1.0--rc.8_%C2%B7_0.1.1--rc.1_%C2%B7_0.1.1--rc.2-4d6bfe" /></a>
 
-```sh
-dsh plugin --profile web add dsh-better-sidebar@latest   # 首次会因 pnpm 11 拦截 node-pty 构建脚本而失败（依赖已写入）
-cd ~/.dsh/profiles/web && pnpm approve-builds --all      # 放行构建脚本（自动重跑安装）
-dsh plugin --profile web add dsh-better-sidebar@latest   # 重跑即成功
-```
-
-装完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可看到侧边栏（DSH 对 client 改动热加载，无需重启；仅 host 半更新时需要重启）。
-
-**方式二：让 DSH 自己装**——把下面这段提示词发给任意一个 DSH 会话：
-
-```text
-帮我安装 dsh-better-sidebar 插件（DSH 侧边栏工作台），步骤：
-1. 执行 dsh plugin --profile web add dsh-better-sidebar@latest（首次会被 pnpm 11 拦截 node-pty 构建脚本而失败，属正常）
-2. 在 ~/.dsh/profiles/web 下执行 pnpm approve-builds --all（放行构建脚本，会自动重跑安装）
-3. 再次执行 dsh plugin --profile web add dsh-better-sidebar@latest
-4. 完成后提醒我硬刷新浏览器（Cmd/Ctrl+Shift+R）
-遇到报错先查 https://github.com/omdsh-dev/DSH-better-sidebar README 的常见问题表。
-```
-
 <details>
 <summary><b>更新</b></summary>
 
 ```sh
-dsh plugin --profile web add dsh-better-sidebar@latest
+dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"
 ```
 
-也可把 `~/.dsh/profiles/web/package.json` 里的版本号改高后 `pnpm install`。改完**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可（client 改动无需重启 DSH）。
+重跑后**硬刷新浏览器**（Cmd/Ctrl+Shift+R）即可（client 改动无需重启 DSH）。
 
 </details>
 
@@ -122,22 +125,22 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 | 现象 | 原因与解决 |
 |---|---|
 | 报 `Ignored build scripts` | pnpm 11 拦截构建脚本。在 profile 目录（`~/.dsh/profiles/web`）跑 `pnpm approve-builds --all`。 |
-| 报 `minimum release age` / 版本不足 24h | 装的版本发布不足 24 小时。等 24h 或重跑一次（pnpm 会自动补 `minimumReleaseAgeExclude`）。 |
 | 报「找不到 profile 目录」 | 先跑一次 `dsh web`，让它初始化 `~/.dsh/profiles/web`。 |
+| 想切换安装的分支 / tag | GitHub 源通过 `#ref` 锁定分支，pnpm 会缓存解析结果。切换前先 `dsh plugin --profile web remove dsh-better-sidebar` 再装新 ref，避免旧解析残留。 |
 | 页面出现**两个侧边栏** | 双挂载。旧的手动挂载行：`~/.dsh/profiles/web/cordis.patch.yml` 还留着 `- insert: ... better-sidebar ...`，删掉那段（同 id 重复挂载 loader 会直接报 `duplicate loader entry id`）。聚合包（如 `@linxin666/dsh-web-ui-all`）以**不同 id** 挂载本包时，0.13.x 起插件自身 bundle patch 会自动退让（检测到已有启用中的同包名挂载就不挂自己），无需手动处理；若仍双挂载，先确认聚合包的 bundle 顺序在 `dsh-better-sidebar` 之前。 |
 | Windows 下终端无法使用 | `node-pty` 依赖预编译二进制；若当前 Node 版本没有对应产物，需装编译工具链（VS Build Tools）。主流 Node 版本一般已有预编译。 |
 | 终端提示「node-pty 加载失败」 | `node-pty` 安装缺失/损坏（如 pnpm 拦截了构建脚本）。终端横幅会给出修复命令：复制到 DSH 所在环境的终端/cmd 执行（在 `~/.dsh/profiles/web` 下 `pnpm approve-builds --all && pnpm rebuild node-pty`），完成后重启 DSH 并点重试。插件与 DSH 核心使用同一 `node-pty@^1.1.0`，修复后两者同步恢复。 |
-| 提示 `dsh: command not found` | 先安装 DSH；或直接用 `npx -y --package @deepseek-ai/dsh dsh plugin --profile web add dsh-better-sidebar@latest`。 |
+| 提示 `dsh: command not found` | 先安装 DSH；或直接用 `npx -y --package @deepseek-ai/dsh dsh plugin --profile web add "github:eg-bole/DSH-better-sidebar#dev"`。 |
 
 </details>
 
 <details>
-<summary><b>手动挂载 / 开发调试（可选，替代 npm 方式）</b></summary>
+<summary><b>手动挂载 / 开发调试（可选，替代 GitHub 安装方式）</b></summary>
 
-调试本地改动或跟随开发分支时，把依赖指向本地克隆并自行构建：
+调试本地改动时，把依赖指向本地克隆并自行构建：
 
 ```text
-1. git clone https://github.com/omdsh-dev/DSH-better-sidebar.git ~/Code/DSH-better-sidebar
+1. git clone https://github.com/eg-bole/DSH-better-sidebar.git ~/Code/DSH-better-sidebar
    cd ~/Code/DSH-better-sidebar && pnpm install && pnpm build
 2. ~/.dsh/profiles/web/package.json 的 dependencies 写 "dsh-better-sidebar": "link:<克隆目录绝对路径>"
 3. ~/.dsh/profiles/web/cordis.patch.yml 追加挂载行（需要指定终端 shell 时，在行内加 `config.shell`；`config.shellArgs` 可带参启动，非空时替换默认的 `-l`。不填则自动解析 `$SHELL` / 登录 shell / powershell.exe）：
@@ -153,7 +156,7 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 5. 硬刷新浏览器（Cmd/Ctrl+Shift+R）即可看到效果（client 改动无需重启 DSH；host 半改动才需重启）
 ```
 
-更新：`git pull && pnpm install && pnpm build` → 硬刷新浏览器即可（client 改动热加载生效，无需重启 DSH；host 半改动才需重启）。切回 npm 通道时，把依赖改回 `"dsh-better-sidebar": "^0.15.0"` 再 `pnpm install`。
+更新：`git pull && pnpm install && pnpm build` → 硬刷新浏览器即可（client 改动热加载生效，无需重启 DSH；host 半改动才需重启）。想切回 GitHub 安装通道：移除 link 依赖后重跑上面的 `dsh plugin add` 命令即可。
 
 </details>
 
@@ -163,7 +166,7 @@ dsh plugin --profile web add dsh-better-sidebar@latest
 前置：DSH 已集成 [plugin-registry](https://github.com/dsh-external/plugin-registry)（`dsh registry` 可用）。**同时启用两个通道会双挂载**（Node 半挂两次、页面两个侧边栏）。
 
 ```sh
-git clone https://github.com/omdsh-dev/DSH-better-sidebar.git && cd DSH-better-sidebar
+git clone https://github.com/eg-bole/DSH-better-sidebar.git && cd DSH-better-sidebar
 pnpm install && pnpm build
 node scripts/package-registry.mjs   # 组装 registry/ 暂存（含清单 + 产物 + README，不入库）
 dsh registry install ./registry     # 安装（默认禁用）
