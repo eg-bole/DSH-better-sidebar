@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ICON_THEME } from '../src/client/icons-manifest.generated.ts'
-import { iconUrl, resolveFileIcon, resolveFolderIcon } from '../src/client/icons-theme.tsx'
+import { extCandidates, iconUrl, resolveFileIcon, resolveFolderIcon } from '../src/client/icons-theme.tsx'
 
 const ICONS_DIR = join(process.cwd(), 'icons')
 
@@ -58,6 +58,22 @@ describe('resolveFileIcon (VSCode file-icon-theme semantics)', () => {
     expect(resolveFileIcon('no-extension-file', false)).toBe(ICON_THEME.defaults.file)
     expect(resolveFileIcon('weird.xyz', false)).toBe(ICON_THEME.defaults.file)
     expect(resolveFileIcon('weird.xyz', true)).toBe(ICON_THEME.defaults.file)
+    // Regression: dotfile rows must resolve (and terminate) — a leading dot
+    // sent extCandidates into an infinite loop that froze the page the
+    // first time a hidden row rendered (e.g. node_modules' `.modules.yaml`).
+    expect(resolveFileIcon('.hidden1', false)).toBe(ICON_THEME.defaults.file)
+    expect(resolveFileIcon('.modules.yaml', false)).toBe(ICON_THEME.fileExtensions['yaml'])
+    expect(resolveFileIcon('.package-map.json', false)).toBe(ICON_THEME.fileExtensions['json'])
+  })
+
+  it('extCandidates never loops on leading-dot names (VSCode semantics)', () => {
+    // `'.hidden1'.lastIndexOf('.', -1)` clamps to 0 and re-finds the leading
+    // dot — the old walk grew the array forever. A leading dot is not an
+    // extension separator; a dot in the tail still is.
+    expect(extCandidates('.hidden1')).toEqual([])
+    expect(extCandidates('.gitignore')).toEqual([])
+    expect(extCandidates('.modules.yaml')).toEqual(['yaml'])
+    expect(extCandidates('archive.tar.gz')).toEqual(['gz', 'tar.gz'])
   })
 
   it('resolves the light variants where the upstream set ships them', () => {
